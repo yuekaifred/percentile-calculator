@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Percentile Calculator</title>
+  <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div style="max-width:400px;margin:2rem auto;padding:0 1rem">
+    <h1>Percentile Calculator</h1>
+
+    <form id="form">
+      <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+        <label for="file">Excel File</label>
+        <input id="file" type="file" accept=".xlsx,.xls" />
+        <span id="filename"></span>
+      </div>
+
+      <div id="col-pickers" style="display:none">
+        <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+          <label for="xcol">X Column</label>
+          <select id="xcol"></select>
+        </div>
+        <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+          <label for="ycol">Y Column</label>
+          <select id="ycol"></select>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+        <label for="mode">Mode</label>
+        <select id="mode">
+          <option value="exact">Exact</option>
+          <option value="binning">Binning</option>
+        </select>
+      </div>
+
+      <div id="binsize-field" style="display:none;flex-direction:column;margin-bottom:0.75rem">
+        <label for="binsize">Bin Size</label>
+        <input id="binsize" type="number" step="0.001" min="0.001" value="0.01" />
+      </div>
+
+      <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+        <label for="pct">Percentile</label>
+        <input id="pct" type="number" step="0.1" min="0" max="100" value="95" />
+      </div>
+
+      <div id="status"></div>
+
+      <button type="submit">Analyze</button>
+    </form>
+  </div>
+
+  <script>
+    let parsedRows = []
+    let headers = []
+
+    const fileInput = document.getElementById('file')
+    const filename = document.getElementById('filename')
+    const colPickers = document.getElementById('col-pickers')
+    const xcolSel = document.getElementById('xcol')
+    const ycolSel = document.getElementById('ycol')
+    const modeSel = document.getElementById('mode')
+    const binsizeField = document.getElementById('binsize-field')
+    const binsizeInput = document.getElementById('binsize')
+    const pctInput = document.getElementById('pct')
+    const status = document.getElementById('status')
+    const form = document.getElementById('form')
+
+    modeSel.addEventListener('change', () => {
+      binsizeField.style.display = modeSel.value === 'binning' ? 'flex' : 'none'
+    })
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files[0]
+      if (!file) return
+      filename.textContent = file.name
+      status.textContent = ''
+
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        const wb = XLSX.read(e.target.result, { type: 'array' })
+        const ws = wb.Sheets[wb.SheetNames[0]]
+        const raw = XLSX.utils.sheet_to_json(ws, { header: 1 })
+        if (raw.length < 2) { setStatus('File must have a header row and at least one data row', 'red'); return }
+
+        headers = raw[0].map(String)
+        parsedRows = raw.slice(1).map(row =>
+          Object.fromEntries(headers.map((h, i) => [h, row[i]]))
+        )
+
+        if (headers.length > 2) {
+          xcolSel.innerHTML = headers.map(h => `<option value="${h}">${h}</option>`).join('')
+          ycolSel.innerHTML = headers.map(h => `<option value="${h}">${h}</option>`).join('')
+          ycolSel.selectedIndex = 1
+          colPickers.style.display = 'block'
+        } else {
+          colPickers.style.display = 'none'
+        }
+      }
+      reader.readAsArrayBuffer(file)
+    })
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault()
+      if (!parsedRows.length) { setStatus('Select a file', 'red'); return }
+
+      const xCol = headers.length > 2 ? xcolSel.value : headers[0]
+      const yCol = headers.length > 2 ? ycolSel.value : headers[1]
+      if (xCol === yCol) { setStatus('X and Y columns must differ', 'red'); return }
+
+      const pct = parseFloat(pctInput.value)
+      const rows = parsedRows.map(r => ({ x: Number(r[xCol]), y: Number(r[yCol]) }))
+      const groups = modeSel.value === 'exact' ? groupExact(rows) : groupBinned(rows, parseFloat(binsizeInput.value))
+
+      const colName = `percentile_${pct}`
+      const data = [['x', colName]]
+      for (const [key, values] of Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+        data.push([Number(key), calcPercentile(values, pct)])
+      }
+      const ws = XLSX.utils.aoa_to_sheet(data)
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Result')
+      XLSX.writeFile(wb, 'result.xlsx')
+      setStatus('Done! File downloaded.', 'green')
+    })
+
+    function setStatus(msg, color) {
+      status.textContent = msg
+      status.style.color = color
+    }
+
+    function groupExact(rows) {
+      const groups = {}
+      for (const { x, y } of rows) {
+        if (!groups[x]) groups[x] = []
+        groups[x].push(y)
+      }
+      return groups
+    }
+
+    function groupBinned(rows, binSize) {
+      const groups = {}
+      for (const { x, y } of rows) {
+        const key = Math.round(Math.round(x / binSize) * binSize * 1e10) / 1e10
+        if (!groups[key]) groups[key] = []
+        groups[key].push(y)
+      }
+      return groups
+    }
+
+    function calcPercentile(values, p) {
+      const sorted = [...values].sort((a, b) => a - b)
+      const n = sorted.length
+      if (n === 1) return sorted[0]
+      const idx = (p / 100) * (n - 1)
+      const lo = Math.floor(idx)
+      const hi = Math.ceil(idx)
+      return sorted[lo] + (idx - lo) * (sorted[hi] - sorted[lo])
+    }
+  </script>
+</body>
+</html>
