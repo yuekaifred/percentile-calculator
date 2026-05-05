@@ -5,30 +5,40 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Percentile Calculator</title>
   <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: sans-serif; }
+    .container { max-width: 600px; margin: 2rem auto; padding: 0 1rem; }
+    .field { display: flex; flex-direction: column; margin-bottom: 0.75rem; }
+    .row { display: flex; gap: 0.5rem; align-items: flex-end; margin-bottom: 0.5rem; flex-wrap: wrap; }
+    .row .field { margin-bottom: 0; }
+    .row select, .row input { font-size: 0.9rem; }
+    #tables-section { margin: 1rem 0; }
+    hr { margin: 1rem 0; }
+  </style>
 </head>
 <body>
-  <div style="max-width:400px;margin:2rem auto;padding:0 1rem">
+  <div class="container">
     <h1>Percentile Calculator</h1>
 
     <form id="form">
-      <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+      <div class="field">
         <label for="file">Excel File</label>
         <input id="file" type="file" accept=".xlsx,.xls" />
         <span id="filename"></span>
       </div>
 
       <div id="col-pickers" style="display:none">
-        <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+        <div class="field">
           <label for="xcol">X Column</label>
           <select id="xcol"></select>
         </div>
-        <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+        <div class="field">
           <label for="ycol">Y Column</label>
           <select id="ycol"></select>
         </div>
       </div>
 
-      <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
+      <div class="field">
         <label for="mode">Mode</label>
         <select id="mode">
           <option value="exact">Exact</option>
@@ -36,18 +46,22 @@
         </select>
       </div>
 
-      <div id="binsize-field" style="display:none;flex-direction:column;margin-bottom:0.75rem">
+      <div id="binsize-field" class="field" style="display:none">
         <label for="binsize">Bin Size</label>
         <input id="binsize" type="number" step="0.001" min="0.001" value="0.01" />
       </div>
 
-      <div style="display:flex;flex-direction:column;margin-bottom:0.75rem">
-        <label for="pct">Percentile</label>
-        <input id="pct" type="number" step="0.1" min="0" max="100" value="95" />
+      <hr />
+
+      <div id="tables-section">
+        <strong>Tables</strong>
+        <div id="tables-list"></div>
+        <button type="button" id="add-table">+ Add Table</button>
       </div>
 
-      <div id="status"></div>
+      <hr />
 
+      <div id="status"></div>
       <button type="submit">Analyze</button>
     </form>
   </div>
@@ -55,16 +69,17 @@
   <script>
     let parsedRows = []
     let headers = []
+    let tableCount = 0
 
     const fileInput = document.getElementById('file')
-    const filename = document.getElementById('filename')
     const colPickers = document.getElementById('col-pickers')
     const xcolSel = document.getElementById('xcol')
     const ycolSel = document.getElementById('ycol')
     const modeSel = document.getElementById('mode')
     const binsizeField = document.getElementById('binsize-field')
     const binsizeInput = document.getElementById('binsize')
-    const pctInput = document.getElementById('pct')
+    const tablesList = document.getElementById('tables-list')
+    const addTableBtn = document.getElementById('add-table')
     const status = document.getElementById('status')
     const form = document.getElementById('form')
 
@@ -75,8 +90,8 @@
     fileInput.addEventListener('change', () => {
       const file = fileInput.files[0]
       if (!file) return
-      filename.textContent = file.name
-      status.textContent = ''
+      document.getElementById('filename').textContent = file.name
+      setStatus('', '')
 
       const reader = new FileReader()
       reader.onload = (e) => {
@@ -84,44 +99,82 @@
         const ws = wb.Sheets[wb.SheetNames[0]]
         const raw = XLSX.utils.sheet_to_json(ws, { header: 1 })
         if (raw.length < 2) { setStatus('File must have a header row and at least one data row', 'red'); return }
-
         headers = raw[0].map(String)
         parsedRows = raw.slice(1).map(row =>
           Object.fromEntries(headers.map((h, i) => [h, row[i]]))
         )
-
         if (headers.length > 2) {
-          xcolSel.innerHTML = headers.map(h => `<option value="${h}">${h}</option>`).join('')
-          ycolSel.innerHTML = headers.map(h => `<option value="${h}">${h}</option>`).join('')
+          const opts = headers.map(h => `<option value="${h}">${h}</option>`).join('')
+          xcolSel.innerHTML = opts
+          ycolSel.innerHTML = opts
           ycolSel.selectedIndex = 1
           colPickers.style.display = 'block'
         } else {
           colPickers.style.display = 'none'
         }
+        if (tablesList.children.length === 0) addTable()
       }
       reader.readAsArrayBuffer(file)
     })
+
+    addTableBtn.addEventListener('click', addTable)
+
+    function addTable() {
+      tableCount++
+      const id = tableCount
+      const div = document.createElement('div')
+      div.className = 'tbl-row row'
+      div.dataset.id = id
+      div.innerHTML = `
+        <div class="field"><label>Sheet ${id}</label>
+          <select class="stat">
+            <option value="percentile">Percentile</option>
+            <option value="average">Average</option>
+          </select>
+        </div>
+        <div class="field pct-field"><label>P</label><input class="pct" type="number" step="0.1" min="0" max="100" value="95" style="width:4rem" /></div>
+        <div class="field"><label>&nbsp;</label><button type="button" class="remove-btn">Remove</button></div>
+      `
+      div.querySelector('.stat').addEventListener('change', (e) => {
+        div.querySelector('.pct-field').style.display = e.target.value === 'percentile' ? 'flex' : 'none'
+      })
+      div.querySelector('.remove-btn').addEventListener('click', () => div.remove())
+      tablesList.appendChild(div)
+    }
 
     form.addEventListener('submit', (e) => {
       e.preventDefault()
       if (!parsedRows.length) { setStatus('Select a file', 'red'); return }
 
+      const rows = tablesList.querySelectorAll('.tbl-row')
+      if (!rows.length) { setStatus('Add at least one table', 'red'); return }
+
+      const mode = modeSel.value
+      const binSize = parseFloat(binsizeInput.value)
+      const wb = XLSX.utils.book_new()
+
       const xCol = headers.length > 2 ? xcolSel.value : headers[0]
       const yCol = headers.length > 2 ? ycolSel.value : headers[1]
       if (xCol === yCol) { setStatus('X and Y columns must differ', 'red'); return }
 
-      const pct = parseFloat(pctInput.value)
-      const rows = parsedRows.map(r => ({ x: Number(r[xCol]), y: Number(r[yCol]) }))
-      const groups = modeSel.value === 'exact' ? groupExact(rows) : groupBinned(rows, parseFloat(binsizeInput.value))
+      for (const row of rows) {
 
-      const colName = `percentile_${pct}`
-      const data = [['x', colName]]
-      for (const [key, values] of Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]))) {
-        data.push([Number(key), calcPercentile(values, pct)])
+        const stat = row.querySelector('.stat').value
+        const pct = parseFloat(row.querySelector('.pct').value)
+
+        const dataRows = parsedRows.map(r => ({ x: Number(r[xCol]), y: Number(r[yCol]) }))
+        const groups = mode === 'exact' ? groupExact(dataRows) : groupBinned(dataRows, binSize)
+
+        const colName = stat === 'percentile' ? `percentile_${pct}` : 'average'
+        const data = [['x', colName]]
+        for (const [key, values] of Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+          const val = stat === 'percentile' ? calcPercentile(values, pct) : values.reduce((a, b) => a + b, 0) / values.length
+          data.push([Number(key), val])
+        }
+        const ws = XLSX.utils.aoa_to_sheet(data)
+        XLSX.utils.book_append_sheet(wb, ws, `Sheet${row.dataset.id}`)
       }
-      const ws = XLSX.utils.aoa_to_sheet(data)
-      const wb = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(wb, ws, 'Result')
+
       XLSX.writeFile(wb, 'result.xlsx')
       setStatus('Done! File downloaded.', 'green')
     })
