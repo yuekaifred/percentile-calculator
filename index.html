@@ -1,21 +1,55 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Percentile Calculator</title>
   <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
   <style>
-    body { font-family: sans-serif; }
-    .container { max-width: 600px; margin: 2rem auto; padding: 0 1rem; }
-    .field { display: flex; flex-direction: column; margin-bottom: 0.75rem; }
-    .row { display: flex; gap: 0.5rem; align-items: flex-end; margin-bottom: 0.5rem; flex-wrap: wrap; }
-    .row .field { margin-bottom: 0; }
-    .row select, .row input { font-size: 0.9rem; }
-    #tables-section { margin: 1rem 0; }
-    hr { margin: 1rem 0; }
+    body {
+      font-family: sans-serif;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 0.75rem;
+    }
+
+    .row {
+      display: flex;
+      gap: 0.5rem;
+      align-items: flex-end;
+      margin-bottom: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .row .field {
+      margin-bottom: 0;
+    }
+
+    .row select,
+    .row input {
+      font-size: 0.9rem;
+    }
+
+    #tables-section {
+      margin: 1rem 0;
+    }
+
+    hr {
+      margin: 1rem 0;
+    }
   </style>
 </head>
+
 <body>
   <div class="container">
     <h1>Percentile Calculator</h1>
@@ -95,10 +129,10 @@
 
       const reader = new FileReader()
       reader.onload = (e) => {
-        const wb = XLSX.read(e.target.result, { type: 'array' })
+        const wb = XLSX.read(e.target.result, {type: 'array'})
         const ws = wb.Sheets[wb.SheetNames[0]]
-        const raw = XLSX.utils.sheet_to_json(ws, { header: 1 })
-        if (raw.length < 2) { setStatus('File must have a header row and at least one data row', 'red'); return }
+        const raw = XLSX.utils.sheet_to_json(ws, {header: 1})
+        if (raw.length < 2) {setStatus('File must have a header row and at least one data row', 'red'); return }
         headers = raw[0].map(String)
         parsedRows = raw.slice(1).map(row =>
           Object.fromEntries(headers.map((h, i) => [h, row[i]]))
@@ -130,6 +164,7 @@
           <select class="stat">
             <option value="percentile">Percentile</option>
             <option value="average">Average</option>
+            <option value="count">Count</option>
           </select>
         </div>
         <div class="field pct-field"><label>P</label><input class="pct" type="number" step="0.1" min="0" max="100" value="95" style="width:4rem" /></div>
@@ -138,16 +173,17 @@
       div.querySelector('.stat').addEventListener('change', (e) => {
         div.querySelector('.pct-field').style.display = e.target.value === 'percentile' ? 'flex' : 'none'
       })
+
       div.querySelector('.remove-btn').addEventListener('click', () => div.remove())
       tablesList.appendChild(div)
     }
 
     form.addEventListener('submit', (e) => {
       e.preventDefault()
-      if (!parsedRows.length) { setStatus('Select a file', 'red'); return }
+      if (!parsedRows.length) {setStatus('Select a file', 'red'); return }
 
       const rows = tablesList.querySelectorAll('.tbl-row')
-      if (!rows.length) { setStatus('Add at least one table', 'red'); return }
+      if (!rows.length) {setStatus('Add at least one table', 'red'); return }
 
       const mode = modeSel.value
       const binSize = parseFloat(binsizeInput.value)
@@ -155,20 +191,22 @@
 
       const xCol = headers.length > 2 ? xcolSel.value : headers[0]
       const yCol = headers.length > 2 ? ycolSel.value : headers[1]
-      if (xCol === yCol) { setStatus('X and Y columns must differ', 'red'); return }
+      if (xCol === yCol) {setStatus('X and Y columns must differ', 'red'); return }
 
       for (const row of rows) {
 
         const stat = row.querySelector('.stat').value
         const pct = parseFloat(row.querySelector('.pct').value)
 
-        const dataRows = parsedRows.map(r => ({ x: Number(r[xCol]), y: Number(r[yCol]) }))
+        const dataRows = parsedRows.map(r => ({x: Number(r[xCol]), y: Number(r[yCol])}))
         const groups = mode === 'exact' ? groupExact(dataRows) : groupBinned(dataRows, binSize)
 
-        const colName = stat === 'percentile' ? `percentile_${pct}` : 'average'
+        const colName = stat === 'percentile' ? `percentile_${pct}` : stat
         const data = [['x', colName]]
         for (const [key, values] of Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]))) {
-          const val = stat === 'percentile' ? calcPercentile(values, pct) : values.reduce((a, b) => a + b, 0) / values.length
+          const val = stat === 'percentile' ? calcPercentile(values, pct)
+            : stat === 'average' ? values.reduce((a, b) => a + b, 0) / values.length
+              : values.length
           data.push([Number(key), val])
         }
         const ws = XLSX.utils.aoa_to_sheet(data)
@@ -186,7 +224,7 @@
 
     function groupExact(rows) {
       const groups = {}
-      for (const { x, y } of rows) {
+      for (const {x, y} of rows) {
         if (!groups[x]) groups[x] = []
         groups[x].push(y)
       }
@@ -195,7 +233,7 @@
 
     function groupBinned(rows, binSize) {
       const groups = {}
-      for (const { x, y } of rows) {
+      for (const {x, y} of rows) {
         const key = Math.round(Math.round(x / binSize) * binSize * 1e10) / 1e10
         if (!groups[key]) groups[key] = []
         groups[key].push(y)
@@ -214,4 +252,5 @@
     }
   </script>
 </body>
+
 </html>
